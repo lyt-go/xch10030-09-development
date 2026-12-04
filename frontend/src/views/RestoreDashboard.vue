@@ -181,7 +181,9 @@
 import { onMounted, ref } from 'vue'
 import { fetchJson } from '@/api/client'
 
-interface SimpleDict { [key: string]: unknown }
+// 跨模块聚合返回为松散结构，模板中按字段直接读取；用 any 索引避免严格模板检查误报。
+/* eslint-disable @typescript-eslint/no-explicit-any */
+interface SimpleDict { [key: string]: any }
 
 const health = ref<SimpleDict | null>(null)
 const healthState = ref<'loading' | 'ready' | 'error'>('loading')

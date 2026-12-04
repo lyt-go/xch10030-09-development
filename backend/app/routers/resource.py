@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 from app.schemas import ActionPayload, ActionResult, EntryPayload, PageResult
 from app.services import service_for
 from app.services import cross_module as cross
+from app.services.endorsement_handoff import handoff_service
 
 router = APIRouter(prefix="/api", tags=["业务资源"])
 
@@ -152,3 +153,18 @@ def system_health() -> dict[str, Any]:
 def cross_snapshot() -> dict[str, Any]:
     """全局跨模块数据快照，供前端仪表板使用"""
     return cross.cross_snapshot()
+
+
+# ── 批单交接 × 运输段 × 保险承保 跨模块查明 ───────────────────────────
+
+
+@cross_router.get("/endorsement-handoff")
+def endorsement_handoff_investigate(artifact_code: str | None = Query(default=None)) -> dict[str, Any]:
+    """批单交接查明：加保/撤保/到达扫描并发时，承运人能否续办及两段有效承保明细。"""
+    return handoff_service.investigate(artifact_code)
+
+
+@cross_router.get("/transport-coverage")
+def transport_segment_coverage(artifact_code: str = Query(..., description="藏品编号，如 ARTI-0001")) -> dict[str, Any]:
+    """按藏品查询各运输段的唯一有效承保范围与接续分类。"""
+    return {"ok": True, **handoff_service.artifact_coverage(artifact_code)}

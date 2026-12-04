@@ -14,6 +14,7 @@ from app.services.exhibit_plan import ExhibitPlanService
 from app.services.loan_out import LoanOutService
 from app.services.transport_record import TransportRecordService
 from app.services.insurance_policy import InsurancePolicyService
+from app.services.endorsement_handoff import HandoffReceiptModuleService
 from app.services.digitize_project import DigitizeProjectService
 from app.services.skill_training import SkillTrainingService
 from app.services.research_pub import ResearchPubService
@@ -34,6 +35,8 @@ SERVICES: dict[str, BaseModuleService] = {
     "loan_out": LoanOutService(),
     "transport_record": TransportRecordService(),
     "insurance_policy": InsurancePolicyService(),
+    # 批单交接回执作为统一资源模块暴露（完整工作流见 /api/endorsement-handoff）
+    "endorsement_handoff": HandoffReceiptModuleService(),
     "digitize_project": DigitizeProjectService(),
     "skill_training": SkillTrainingService(),
     "research_pub": ResearchPubService(),

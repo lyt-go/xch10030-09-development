@@ -69,6 +69,43 @@ npm run dev
 | 设备校准 | `equipment_calib` | 计量档案 | 设备名称、设备型号、校准参数 |
 | 标准管理 | `standard_reg` | 标准文献 | 标准编号、标准名称、发布机构 |
 
+## 批单交接流程（运输途中加保/撤保）
+
+针对“同一件藏品改走中转车辆、运输任务拆成两段，加保请求、原保单撤保请求与承运人到达扫描同时到达”的冲突场景，新增独立的批单交接领域（后端 `app/services/endorsement_handoff.py`、`app/handoff_store.py`、路由 `app/routers/handoff.py`，前端 `src/views/EndorsementHandoffView.vue`，导航「批单交接」）。
+
+核心规则（由服务端裁决，不依赖前端）：
+
+- **一段一保**：同一运输段 + 同一件藏品只有一组有效承保范围；多个已签发批单按生效时间与提交次序裁决唯一承接批单，禁止双批单记账。
+- **旧段不可改写**：已出过到达回执的旧运输段在到达时固化承保快照；后续改批只新增批单版本，旧段保额按原到达回执/扫描凭据重查（`original_receipt_requery`）。
+- **扫描凭据留存**：到达扫描上传时若加保/撤保仍在处理中、无法确定适用批单，扫描凭据（扫描号、照片引用、校验值、承运人手机、时间位置）原样保留并置「承保待核」；批单交接完成后凭回执做后续交接核对。
+- **分流续办**：运输段办理转运/到达时读取批单交接回执，分类为「可接续」（有唯一有效承保/固化快照）或「承保待核」（冲突未决，阻止续办并返回原因）。
+- **并发线性化**：所有工作流变更在 SQLite `BEGIN IMMEDIATE` 事务内读-改-写并加进程锁，并发的签发与上传按提交序号形成唯一次序；查明报告按扫描提交序号还原“上传当时”的可见回执与能否续办。
+
+主要接口（同时挂载 `/api/endorsement-handoff` 与 `/api/endorsement_handoff` 两套前缀）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/endorsement-handoff/scenario/canonical` | 载入标准情景（青铜鼎 ARTI-0001 两车两段 + 加保 PD-0001/HJ-0001 500万、撤保 PD-0002/HJ-0002、扫描 SD-0001/SD-0002 竞赛） |
+| GET | `/api/endorsement-handoff/investigate?artifact_code=ARTI-0001` | 查明报告：竞赛当时承运人能否续办、两段各自有效承保明细、事件时间线、唯一性结论 |
+| POST | `/api/endorsement-handoff/split` | 把运输任务拆为多个运输段（两车依次收件） |
+| POST | `/api/endorsement-handoff/endorsements` | 受理加保/撤保/批改请求（状态：处理中） |
+| POST | `/api/endorsement-handoff/endorsements/{id}/issue` | 保险人员签发批单交接回执（生成 `HJ-xxxx` 回执编号） |
+| POST | `/api/endorsement-handoff/receipts/issue` | 一步受理并签发回执 |
+| GET | `/api/endorsement-handoff/receipts/{receipt_no}` | 回执详情与承保核对（运输途中可查） |
+| GET | `/api/endorsement-handoff/verify/{code}` | 按回执号/批单号/扫描号/段号核验 |
+| POST | `/api/endorsement-handoff/receipts/{receipt_no}/ack` | 承运人途中核对签收 |
+| POST | `/api/endorsement-handoff/scans` | 承运人手机上传到达扫描凭据（不确定批单时保留并置承保待核） |
+| POST | `/api/endorsement-handoff/scans/{scan_no}/reconcile` | 凭已签发回执对保留扫描做后续交接核对 |
+| POST | `/api/endorsement-handoff/segments/{segment_no}/continue` | 办理 `转运交接`/`到达确认`，按回执分流可接续/承保待核 |
+| GET | `/api/endorsement-handoff/artifact/{artifact_code}/coverage` | 藏品各段有效承保明细 |
+| GET | `/api/cross/endorsement-handoff?artifact_code=...` | 跨模块查明（同上报告） |
+| GET/POST | `/api/endorsement_handoff`、`/api/endorsement_handoff/{id}/actions` | 回执作为第 19 个通用资源模块（动作：`核对回执`、`办理续办`） |
+| POST | `/api/transport_record/3/actions` | 既有运输动作入口新增只读动作 `批单交接查明`，返回该任务两段承保结论 |
+
+标准情景的裁决结论：第一段 `SEG-0001`（原车，已有 SD-0001 到达回执）按原回执重查为原保单 POL-0003（中国人民财产保险）300 万元，后续改批未改写；第二段 `SEG-0002`（中转车辆/后车）到达扫描 SD-0002 与加保改批同一时刻竞争，扫描提交时两份批单均未签发，承运人当时不能凭回执续办，扫描凭据保留为「承保待核」；随后签发加保回执 HJ-0001（保额 500 万元）与撤保回执 HJ-0002（终止原保单对第二段责任），SD-0002 凭 HJ-0001 交接核对后第二段转为可接续，两段各只有一组有效承保。
+
+领域不变量测试：`cd backend && .venv/bin/python -m unittest discover -s tests -v`（含并发竞赛与 HTTP 契约，HTTP 用例在安装 httpx 时自动启用）。
+
 ## 约定
 
 - 全部模块共享`frontend/src/views/WorkbenchView.vue|tsx`和一套资源路由。

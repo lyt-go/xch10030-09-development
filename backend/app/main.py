@@ -5,15 +5,28 @@
 """
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.routers import ROUTERS
 from app.routers.resource import cross_router
+from app.routers.handoff import handoff_router
+from app.services.endorsement_handoff import handoff_service
 from app.store import store
 
-app = FastAPI(title="文物修复保护档案系统", version="1.0.0")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # 首次启动时载入标准批单交接冲突情景，便于运输途中核对与查明演练；
+    # 已有工作流数据（或显式 reset 为 empty）时不重复播种。
+    handoff_service.ensure_canonical_seeded()
+    yield
+
+
+app = FastAPI(title="文物修复保护档案系统", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -38,7 +51,13 @@ def overview() -> dict[str, object]:
 # 跨模块查询路由，prefix由main.py指定，放在 /api/{module} 之前注册
 app.include_router(cross_router, prefix="/api/cross")
 
-# 资源路由含 /api/{module}，必须放在 health / overview / cross 之后注册，
+# 批单交接流程：同时挂载多套前缀，业务契约完全一致，便于不同调用方约定
+app.include_router(handoff_router, prefix="/api/endorsement-handoff")
+app.include_router(handoff_router, prefix="/api/endorsement_handoff")
+app.include_router(handoff_router, prefix="/api/endorsement")
+app.include_router(handoff_router, prefix="/api/handoff")
+
+# 资源路由含 /api/{module}，必须放在 health / overview / cross / handoff 之后注册，
 # 否则固定路径会被动态路径抢先匹配。
 for module in ROUTERS:
     app.include_router(module.router)
